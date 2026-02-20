@@ -9,11 +9,9 @@ import jakarta.ws.rs.core.Response;
 import uce.edu.web.api.auth.model.Rol;
 import uce.edu.web.api.auth.model.Usuario;
 import io.smallrye.jwt.build.Jwt;
-import org.mindrot.jbcrypt.BCrypt;
 
 import java.time.Instant;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 @Path("/auth")
 @Consumes(MediaType.APPLICATION_JSON)
@@ -32,6 +30,7 @@ public class AuthResource {
 
         System.out.println(">>> Usuario recibido: " + login.getUsername());
         System.out.println(">>> Password recibido: " + login.getPassword());
+        System.out.println(">>> Rol recibido: " + login.getRol());
 
         // 1. Buscar usuario
         Usuario usuario = Usuario.find("username", login.getUsername()).firstResult();
@@ -41,19 +40,22 @@ public class AuthResource {
                     .entity("Usuario no encontrado").build();
         }
 
-        // 2. Verificar contraseña (BCrypt compara texto plano con hash)
-        if (!BCrypt.checkpw(login.getPassword(), usuario.getPasswordHash())) {
+        // 2. Verificar contraseña (comparación directa)
+        if (!login.getPassword().equals(usuario.getPasswordHash())) {
             return Response.status(Response.Status.UNAUTHORIZED)
                     .entity("Contraseña incorrecta").build();
         }
 
-        // 3. Obtener roles
-        Set<String> roles = usuario.getRoles()
-                .stream()
-                .map(Rol::getNombre)
-                .collect(Collectors.toSet());
+        // 3. Validar que el rol no sea null o vacío
+        if (login.getRol() == null || login.getRol().trim().isEmpty()) {
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity("El campo 'rol' es requerido").build();
+        }
 
-        // 4. Generar JWT
+        // 4. Usar el rol ingresado por el usuario (no de la BD)
+        Set<String> roles = Set.of(login.getRol());
+
+        // 5. Generar JWT
         Instant now = Instant.now();
         String jwt = Jwt.issuer("matricula-auth")
                 .subject(usuario.getUsername())
@@ -89,9 +91,8 @@ public class AuthResource {
         nuevo.setEmail(request.getEmail());
         nuevo.setActivo(true);
 
-        // ✅ HASHEAR la contraseña antes de guardar
-        String hashedPassword = BCrypt.hashpw(request.getPassword(), BCrypt.gensalt(12));
-        nuevo.setPasswordHash(hashedPassword);
+        // Guardar contraseña en texto plano (simplificado)
+        nuevo.setPasswordHash(request.getPassword());
 
         // 3. Asignar rol por defecto (ej: "user")
         Rol rolUser = Rol.find("nombre", "user").firstResult();
@@ -142,6 +143,7 @@ public class AuthResource {
     public static class LoginRequest {
         private String username;
         private String password;
+        private String rol;
 
         // getters/setters
         public String getUsername() {
@@ -158,6 +160,14 @@ public class AuthResource {
 
         public void setPassword(String password) {
             this.password = password;
+        }
+
+        public String getRol() {
+            return rol;
+        }
+
+        public void setRol(String rol) {
+            this.rol = rol;
         }
     }
 
